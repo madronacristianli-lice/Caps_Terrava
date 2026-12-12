@@ -1,9 +1,12 @@
 const db = require('../models');
 const { Op } = require('sequelize');
+const notificationStream = require('../services/notificationStream');
 
 const createNotification = async ({ user_id, title, message, type = 'system', data = null }) => {
   try {
-    return await db.Notification.create({ user_id, title, message, type, data });
+    const notification = await db.Notification.create({ user_id, title, message, type, data });
+    notificationStream.publish(user_id, notification);
+    return notification;
   } catch (err) {
     console.error('Failed to create notification:', err);
     return null;
@@ -142,10 +145,41 @@ exports.markAsRead = async (req, res) => {
     });
     if (!notification) return res.status(404).json({ error: 'Notification not found' });
     await notification.update({ is_read: true });
+    notificationStream.publish(req.user.id, { id: notification.id, is_read: true });
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
+};
+
+exports.markAsUnread = async (req, res) => {
+  try {
+    const notification = await db.Notification.findOne({
+      where: { id: req.params.id, user_id: req.user.id }
+    });
+    if (!notification) return res.status(404).json({ error: 'Notification not found' });
+    await notification.update({ is_read: false });
+    notificationStream.publish(req.user.id, { id: notification.id, is_read: false });
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: 'Unable to update notification.' });
+  }
+};
+
+exports.stream = (req, res) => {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no'
+  });
+  res.write(`event: ready\ndata: ${JSON.stringify({ connected: true })}\n\n`);
+  const unsubscribe = notificationStream.subscribe(req.user.id, res);
+  const heartbeat = setInterval(() => res.write(': keep-alive\n\n'), 25000);
+  req.on('close', () => {
+    clearInterval(heartbeat);
+    unsubscribe();
+  });
 };
 
 exports.markAllAsRead = async (req, res) => {
@@ -154,6 +188,7 @@ exports.markAllAsRead = async (req, res) => {
       { is_read: true },
       { where: { user_id: req.user.id, is_read: false } }
     );
+    notificationStream.publish(req.user.id, { refresh: true });
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: error.message });
