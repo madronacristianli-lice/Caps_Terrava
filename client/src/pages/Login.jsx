@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useToast } from '../context/ToastContext.jsx'
 import { Eye, EyeOff, Mail, ShieldCheck, ArrowRight, Loader2 } from 'lucide-react'
@@ -13,6 +13,7 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
+  const location = useLocation()
   const { login } = useAuth()
   const { addToast } = useToast()
 
@@ -58,6 +59,8 @@ export default function Login() {
           <h1 className="text-3xl font-bold text-gray-900 mb-2">Sign in</h1>
           <p className="text-gray-500">Access your Terrava account.</p>
         </div>
+
+        {location.state?.passwordReset && <div role="status" className="mb-5 rounded-xl bg-emerald-50 p-3 text-emerald-800">Password reset successfully. Sign in with your new password.</div>}
 
         {error && (
           <div className="bg-red-50 border border-red-100 text-red-700 px-4 py-3 rounded-xl mb-6 text-sm flex items-start gap-3">
