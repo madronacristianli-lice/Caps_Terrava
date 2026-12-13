@@ -88,8 +88,9 @@ const createPendingOtp = async (req) => {
     extension_name, phone: normalizedPhone, phone2, birthdate, address, occupation,
     spouse_first_name, spouse_middle_name, spouse_last_name, spouse_extension_name,
     spouse_email, spouse_phone, spouse_occupation };
+  const expiresAt = new Date(Date.now() + 3 * 60 * 1000);
   const values = { phone: normalizedPhone, email: normalizedEmail, code_hash: otpHash(code), payload,
-    expires_at: new Date(Date.now() + 5 * 60 * 1000), attempts: 0, last_sent_at: new Date() };
+    expires_at: expiresAt, attempts: 0, last_sent_at: new Date() };
   const delivery = await sendEmail({
     to: normalizedEmail,
     subject: 'Verify your Terrava email address',
@@ -97,6 +98,7 @@ const createPendingOtp = async (req) => {
   });
   if (!delivery.success) throw new Error('Verification email could not be sent. Check the email settings and try again.');
   if (existingOtp) await existingOtp.update(values); else await db.OtpVerification.create(values);
+  return expiresAt;
 };
 
 exports.register = async (req, res) => {
@@ -109,8 +111,8 @@ exports.register = async (req, res) => {
     const pwdError = validatePassword(password);
     if (pwdError) return res.status(400).json({ error: pwdError });
 
-    await createPendingOtp(req);
-    res.status(202).json({ message: 'Verification code sent', email: String(email).trim().toLowerCase() });
+    const expiresAt = await createPendingOtp(req);
+    res.status(202).json({ message: 'Verification code sent', email: String(email).trim().toLowerCase(), expiresAt });
   } catch (error) {
     const deliveryFailure = error.message.includes('email could not be sent');
     res.status(deliveryFailure ? 502 : 400).json({ error: error.message });
@@ -183,8 +185,9 @@ exports.resendRegistrationOtp = async (req, res) => {
       ...verificationEmail({ name: user.full_name || 'Terrava user', code })
     });
     if (!delivery.success) return res.status(502).json({ error: 'Verification email could not be sent. Try again later.' });
-    await pending.update({ code_hash: otpHash(code), expires_at: new Date(Date.now() + 5 * 60 * 1000), attempts: 0, last_sent_at: new Date() });
-    res.json({ message: 'Verification code resent' });
+    const expiresAt = new Date(Date.now() + 3 * 60 * 1000);
+    await pending.update({ code_hash: otpHash(code), expires_at: expiresAt, attempts: 0, last_sent_at: new Date() });
+    res.json({ message: 'Verification code resent', expiresAt });
   } catch (error) { res.status(502).json({ error: error.message }); }
 };
 

@@ -126,13 +126,14 @@ exports.createSeller = async (req, res) => {
     });
 
     let pending;
+    const expiresAt = new Date(Date.now() + 3 * 60 * 1000);
     try {
       pending = await db.OtpVerification.create({
         email: normalizedEmail,
         phone: phone.trim(),
         code_hash: crypto.createHash('sha256').update(`${verificationCode}:${process.env.JWT_SECRET}`).digest('hex'),
         payload: { flow: 'admin_seller', user_id: seller.id, full_name: seller.full_name },
-        expires_at: new Date(Date.now() + 5 * 60 * 1000),
+        expires_at: expiresAt,
         attempts: 0,
         last_sent_at: new Date()
       });
@@ -149,7 +150,7 @@ exports.createSeller = async (req, res) => {
         email: seller.email,
         password: temporaryPassword,
         verificationCode,
-        verificationUrl: `${frontendUrl}/verify-email?email=${encodeURIComponent(seller.email)}`
+        verificationUrl: `${frontendUrl}/verify-email?email=${encodeURIComponent(seller.email)}&expiresAt=${encodeURIComponent(expiresAt.toISOString())}`
       })
     });
     if (!delivery.success) {
@@ -207,7 +208,7 @@ exports.updateUserProfile = async (req, res) => {
         phone: user.phone || 'email-change',
         code_hash: crypto.createHash('sha256').update(`${code}:${process.env.JWT_SECRET}`).digest('hex'),
         payload: { flow: 'admin_email_change', user_id: user.id, full_name: user.full_name },
-        expires_at: new Date(Date.now() + 5 * 60 * 1000),
+        expires_at: new Date(Date.now() + 3 * 60 * 1000),
         attempts: 0,
         last_sent_at: new Date()
       });
