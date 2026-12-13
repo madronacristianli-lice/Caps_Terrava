@@ -138,7 +138,26 @@ exports.verifyRegistration = async (req, res) => {
       }
       await seller.update({ email_verified: true });
       await pending.destroy();
-      return res.json({ message: 'Email verified. Sign in with the temporary password from your invitation email.' });
+      return res.json({ message: 'Email verified. Sign in with the temporary password from your invitation email.', seller_invitation: true });
+    }
+    if (pending.payload?.flow === 'admin_email_change') {
+      const seller = await db.User.findByPk(pending.payload.user_id);
+      if (!seller || seller.role !== 'seller') {
+        await pending.destroy();
+        return res.status(400).json({ error: 'The seller account for this email change could not be found. Ask the administrator to try again.' });
+      }
+
+      const emailOwner = await db.User.findOne({ where: { email: pending.email } });
+      if (emailOwner && String(emailOwner.id) !== String(seller.id)) {
+        return res.status(409).json({ error: 'That email address is now in use. Ask the administrator to choose another address.' });
+      }
+
+      await seller.update({ email: pending.email, email_verified: true });
+      await pending.destroy();
+      return res.json({
+        message: 'Seller email updated and verified. Sign in with the new email and the existing password.',
+        email_changed: true
+      });
     }
     const user = await db.User.create({ ...pending.payload, role: 'buyer', email_verified: true });
     await pending.destroy();
