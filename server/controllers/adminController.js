@@ -3,7 +3,7 @@ const { Op } = require('sequelize');
 const { hashPassword } = require('../utils/password');
 const crypto = require('crypto');
 const { sendEmail, isConfigured } = require('../utils/email');
-const { temporaryCredentialsEmail } = require('../services/emailTemplates');
+const { temporaryCredentialsEmail, verificationEmail } = require('../services/emailTemplates');
 
 const BRANCHES = ['Main Tagum', 'Panabo', 'Sto. Tomas', 'Davao City', 'Mati City', 'Digos City'];
 
@@ -165,6 +165,7 @@ exports.createSeller = async (req, res) => {
 };
 
 exports.updateUserProfile = async (req, res) => {
+  let pendingEmailChange = null;
   try {
     const user = await db.User.findByPk(req.params.id);
     if (!user) return res.status(404).json({ error: 'User not found' });
@@ -173,6 +174,53 @@ exports.updateUserProfile = async (req, res) => {
     }
     if (user.role === 'admin' && req.user.id !== user.id) {
       return res.status(403).json({ error: 'Only the admin can update their own profile.' });
+    }
+
+    const requestedEmail = String(req.body.email || '').trim().toLowerCase();
+    const emailChanged = requestedEmail && requestedEmail !== user.email.toLowerCase();
+    if (emailChanged && user.role !== 'seller') {
+      return res.status(403).json({ error: 'An administrator can only change a seller email address.' });
+    }
+
+    if (emailChanged) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(requestedEmail)) {
+        return res.status(400).json({ error: 'Enter a valid email address.' });
+      }
+      if (!isConfigured()) {
+        return res.status(503).json({ error: 'Email verification is not configured. The email address was not changed.' });
+      }
+
+      const duplicate = await db.User.findOne({
+        where: { email: requestedEmail, id: { [Op.ne]: user.id } }
+      });
+      if (duplicate) return res.status(409).json({ error: 'That email address is already in use.' });
+
+      const existingPending = await db.OtpVerification.findOne({ where: { email: requestedEmail } });
+      if (existingPending && new Date(existingPending.expires_at) > new Date()) {
+        return res.status(409).json({ error: 'An email verification is already pending for that address. Please try again after it expires.' });
+      }
+      if (existingPending) await existingPending.destroy();
+
+      const code = String(crypto.randomInt(100000, 1000000));
+      pendingEmailChange = await db.OtpVerification.create({
+        email: requestedEmail,
+        phone: user.phone || 'email-change',
+        code_hash: crypto.createHash('sha256').update(`${code}:${process.env.JWT_SECRET}`).digest('hex'),
+        payload: { flow: 'admin_email_change', user_id: user.id, full_name: user.full_name },
+        expires_at: new Date(Date.now() + 5 * 60 * 1000),
+        attempts: 0,
+        last_sent_at: new Date()
+      });
+
+      const delivery = await sendEmail({
+        to: requestedEmail,
+        subject: 'Verify your updated Terrava email address',
+        ...verificationEmail({ name: user.full_name, code })
+      });
+      if (!delivery.success) {
+        await pendingEmailChange.destroy();
+        return res.status(503).json({ error: 'Could not send a verification code. The email address was not changed.' });
+      }
     }
 
     const {
@@ -185,6 +233,7 @@ exports.updateUserProfile = async (req, res) => {
     const full_name = [first_name, middle_name, last_name, extension_name].filter(Boolean).join(' ') || user.full_name;
 
     await user.update({
+      ...(emailChanged ? { email: requestedEmail, email_verified: false } : {}),
       full_name,
       first_name: first_name?.trim() || user.first_name,
       middle_name: middle_name?.trim() || null,
@@ -205,8 +254,12 @@ exports.updateUserProfile = async (req, res) => {
       spouse_occupation: spouse_occupation?.trim() || null
     });
 
-    res.json({ user: formatUser(user) });
+    res.json({
+      user: formatUser(user),
+      ...(emailChanged ? { message: 'Seller email updated. A verification code was sent to the new address.' } : {})
+    });
   } catch (error) {
+    if (pendingEmailChange) await pendingEmailChange.destroy().catch(() => {});
     res.status(500).json({ error: error.message });
   }
 };
