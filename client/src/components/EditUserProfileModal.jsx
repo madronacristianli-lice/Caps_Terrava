@@ -11,7 +11,7 @@ const FIELD_CONFIG = [
   { key: 'middle_name', label: 'Middle Name', icon: User, col: 'half' },
   { key: 'last_name', label: 'Last Name', icon: User, required: true, col: 'half' },
   { key: 'extension_name', label: 'Extension Name', icon: User, col: 'half' },
-  { key: 'email', label: 'Email Address', icon: Mail, required: true, type: 'email', col: 'full', disabled: true },
+  { key: 'email', label: 'Email Address', icon: Mail, required: true, type: 'email', col: 'full' },
   { key: 'phone', label: 'Contact Number', icon: Phone, required: true, col: 'half' },
   { key: 'phone2', label: 'Alternate Number', icon: Phone, col: 'half' },
   { key: 'birthdate', label: 'Birthdate', icon: Calendar, required: true, type: 'date', col: 'half' },
@@ -59,9 +59,12 @@ export default function EditUserProfileModal({ user, onClose, onSaved }) {
 
     setSaving(true)
     try {
+      const emailChanged = form.email.trim().toLowerCase() !== user.email.trim().toLowerCase()
       const res = await api.put(`/admin/users/${user.id}/profile`, form)
       onSaved(res.data.user)
-      addToast(`${user.full_name}'s profile updated successfully`, 'success')
+      addToast(emailChanged
+        ? `Email updated. A verification code was sent to ${res.data.user.email}; the seller must verify it before signing in.`
+        : `${user.full_name}'s profile updated successfully`, 'success')
       onClose()
     } catch (err) {
       addToast(err.response?.data?.error || 'Failed to update profile', 'error')
@@ -85,8 +88,9 @@ export default function EditUserProfileModal({ user, onClose, onSaved }) {
             {BRANCHES.map((b) => <option key={b} value={b}>{displayBranchName(b)}</option>)}
           </select>
         ) : (
-          <input type={type} value={form[key] || ''} onChange={update(key)} required={required} disabled={disabled} className={inputClass} />
+          <input type={type} value={form[key] || ''} onChange={update(key)} required={required} disabled={disabled || (key === 'email' && user?.role !== 'seller')} className={inputClass} />
         )}
+        {key === 'email' && user?.role === 'seller' && <p className="mt-1 text-[11px] font-normal text-gray-500">Changing this address sends a verification code to the new email.</p>}
       </div>
     )
   }
