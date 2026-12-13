@@ -128,23 +128,15 @@ exports.verifyRegistration = async (req, res) => {
       await pending.increment('attempts');
       return res.status(400).json({ error: 'Incorrect OTP' });
     }
-    if (pending.payload?.flow === 'admin_seller') {
-      const seller = await db.User.findOne({
-        where: { id: pending.payload.user_id, email: pending.email, role: 'seller' }
-      });
+    if (pending.payload?.user_id) {
+      const seller = await db.User.findByPk(pending.payload.user_id);
       if (!seller) {
         await pending.destroy();
-        return res.status(400).json({ error: 'This seller invitation is no longer valid. Contact your administrator.' });
+        return res.status(400).json({ error: 'The seller account for this verification could not be found. Contact your administrator.' });
       }
-      await seller.update({ email_verified: true });
-      await pending.destroy();
-      return res.json({ message: 'Email verified. Sign in with the temporary password from your invitation email.', seller_invitation: true });
-    }
-    if (pending.payload?.flow === 'admin_email_change') {
-      const seller = await db.User.findByPk(pending.payload.user_id);
-      if (!seller || seller.role !== 'seller') {
+      if (seller.role !== 'seller') {
         await pending.destroy();
-        return res.status(400).json({ error: 'The seller account for this email change could not be found. Ask the administrator to try again.' });
+        return res.status(400).json({ error: 'This verification request is not linked to a seller account.' });
       }
 
       const emailOwner = await db.User.findOne({ where: { email: pending.email } });
@@ -152,12 +144,23 @@ exports.verifyRegistration = async (req, res) => {
         return res.status(409).json({ error: 'That email address is now in use. Ask the administrator to choose another address.' });
       }
 
-      await seller.update({ email: pending.email, email_verified: true });
+      const isSellerInvitation = pending.payload?.flow === 'admin_seller';
+      await seller.update({
+        email: pending.email,
+        email_verified: true
+      });
       await pending.destroy();
       return res.json({
-        message: 'Seller email updated and verified. Sign in with the new email and the existing password.',
-        email_changed: true
+        message: isSellerInvitation
+          ? 'Email verified. Sign in with the temporary password from your invitation email.'
+          : 'Seller email updated and verified. Sign in with the new email and the existing password.',
+        seller_invitation: isSellerInvitation,
+        email_changed: !isSellerInvitation
       });
+    }
+    if (!pending.payload?.email || !pending.payload?.password_hash) {
+      await pending.destroy();
+      return res.status(400).json({ error: 'This verification request is incomplete. Ask the administrator to update the seller email and resend the code.' });
     }
     const user = await db.User.create({ ...pending.payload, role: 'buyer', email_verified: true });
     await pending.destroy();

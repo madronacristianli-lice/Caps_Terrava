@@ -30,7 +30,7 @@ app.use(cors({
 app.use(express.json());
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
-app.get('/api/health', (req, res) => res.json({ status: 'ok', release: 'seller-email-edit-v2' }));
+app.get('/api/health', (req, res) => res.json({ status: 'ok', release: 'seller-email-edit-v3' }));
 app.get('/', (req, res) => res.json({ service: 'Terrava API', status: 'ok' }));
 app.get('/favicon.ico', (req, res) => res.status(204).end());
 
