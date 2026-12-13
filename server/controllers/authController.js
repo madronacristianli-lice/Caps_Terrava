@@ -47,7 +47,9 @@ const formatUser = (user) => ({
   spouse_email: user.spouse_email,
   spouse_phone: user.spouse_phone,
   spouse_occupation: user.spouse_occupation,
-  photo_url: user.photo_url
+  photo_url: user.photo_url,
+  email_verified: user.email_verified,
+  must_change_password: user.must_change_password
 });
 
 const validatePassword = (pwd) => {
@@ -126,7 +128,19 @@ exports.verifyRegistration = async (req, res) => {
       await pending.increment('attempts');
       return res.status(400).json({ error: 'Incorrect OTP' });
     }
-    const user = await db.User.create({ ...pending.payload, role: 'buyer' });
+    if (pending.payload?.flow === 'admin_seller') {
+      const seller = await db.User.findOne({
+        where: { id: pending.payload.user_id, email: pending.email, role: 'seller' }
+      });
+      if (!seller) {
+        await pending.destroy();
+        return res.status(400).json({ error: 'This seller invitation is no longer valid. Contact your administrator.' });
+      }
+      await seller.update({ email_verified: true });
+      await pending.destroy();
+      return res.json({ message: 'Email verified. Sign in with the temporary password from your invitation email.' });
+    }
+    const user = await db.User.create({ ...pending.payload, role: 'buyer', email_verified: true });
     await pending.destroy();
     const token = generateToken({ id: user.id, email: user.email, role: user.role });
     res.json({ user: formatUser(user), token });
@@ -163,7 +177,10 @@ exports.login = async (req, res) => {
     if (!user || !user.password_hash || !(await comparePassword(password, user.password_hash))) {
       return res.status(400).json({ error: 'Invalid email or password' });
     }
-    const token = generateToken({ id: user.id, email: user.email, role: user.role });
+    if (!user.email_verified) {
+      return res.status(403).json({ error: 'Verify your email before signing in.', code: 'EMAIL_NOT_VERIFIED' });
+    }
+    const token = generateToken({ id: user.id, email: user.email, role: user.role, must_change_password: user.must_change_password });
     res.json({ user: formatUser(user), token });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -202,11 +219,13 @@ exports.googleAuth = async (req, res) => {
         first_name,
         last_name,
         photo_url: picture || null,
-        role: 'buyer'
+        role: 'buyer',
+        email_verified: true
       });
     }
 
-    const token = generateToken({ id: user.id, email: user.email, role: user.role });
+    if (!user.email_verified) await user.update({ email_verified: true });
+    const token = generateToken({ id: user.id, email: user.email, role: user.role, must_change_password: user.must_change_password });
     res.json({ user: formatUser(user), token });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -249,8 +268,10 @@ exports.changePassword = async (req, res) => {
     const pwdError = validatePassword(new_password);
     if (pwdError) return res.status(400).json({ error: pwdError });
     const password_hash = await hashPassword(new_password);
-    await user.update({ password_hash });
-    res.json({ message: 'Password changed successfully' });
+    await user.update({ password_hash, must_change_password: false });
+    const updatedUser = await user.reload();
+    const token = generateToken({ id: user.id, email: user.email, role: user.role, must_change_password: false });
+    res.json({ message: 'Password changed successfully', user: formatUser(updatedUser), token });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

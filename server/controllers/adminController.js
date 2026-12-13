@@ -1,8 +1,26 @@
 const db = require('../models');
 const { Op } = require('sequelize');
 const { hashPassword } = require('../utils/password');
+const crypto = require('crypto');
+const { sendEmail, isConfigured } = require('../utils/email');
+const { temporaryCredentialsEmail } = require('../services/emailTemplates');
 
 const BRANCHES = ['Main Tagum', 'Panabo', 'Sto. Tomas', 'Davao City', 'Mati City', 'Digos City'];
+
+const generateTemporaryPassword = () => {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnopqrstuvwxyz';
+  const digits = '23456789';
+  const symbols = '!@#$%*-_';
+  const all = upper + lower + digits + symbols;
+  const chars = [upper, lower, digits, symbols].map((set) => set[crypto.randomInt(set.length)]);
+  while (chars.length < 24) chars.push(all[crypto.randomInt(all.length)]);
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join('');
+};
 
 const validatePassword = (password) => {
   if (!password || password.length < 8) return 'Password must be at least 8 characters';
@@ -45,6 +63,8 @@ const formatUser = (user) => ({
   spouse_phone: user.spouse_phone,
   spouse_occupation: user.spouse_occupation,
   photo_url: user.photo_url,
+  email_verified: user.email_verified,
+  must_change_password: user.must_change_password,
   archived: user.archived,
   created_at: user.created_at,
   updated_at: user.updated_at
@@ -53,7 +73,7 @@ const formatUser = (user) => ({
 exports.createSeller = async (req, res) => {
   try {
     const {
-      email, password, first_name, middle_name, last_name, extension_name,
+      email, first_name, middle_name, last_name, extension_name,
       phone, phone2, birthdate, address, occupation, branch,
       spouse_first_name, spouse_middle_name, spouse_last_name, spouse_extension_name,
       spouse_email, spouse_phone, spouse_occupation
@@ -64,23 +84,32 @@ exports.createSeller = async (req, res) => {
     }
     if (!BRANCHES.includes(branch)) return res.status(400).json({ error: 'Select a valid branch assignment.' });
 
-    const passwordError = validatePassword(password);
-    if (passwordError) return res.status(400).json({ error: passwordError });
+    if (!isConfigured()) return res.status(503).json({ error: 'Seller invitation email is not configured. No account was created.' });
 
     const normalizedEmail = email.trim().toLowerCase();
     const existing = await db.User.findOne({ where: { email: normalizedEmail } });
     if (existing) return res.status(400).json({ error: 'Email already registered' });
+    const pendingVerification = await db.OtpVerification.findOne({ where: { email: normalizedEmail } });
+    if (pendingVerification && new Date(pendingVerification.expires_at) > new Date()) {
+      return res.status(409).json({ error: 'An email verification is already pending for this address. Wait for it to expire or finish verification first.' });
+    }
+    if (pendingVerification) await pendingVerification.destroy();
 
     const full_name = [first_name, middle_name, last_name, extension_name].filter(Boolean).join(' ');
+    const temporaryPassword = generateTemporaryPassword();
+    const verificationCode = String(crypto.randomInt(100000, 1000000));
+    const frontendUrl = String(process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/$/, '');
     const seller = await db.User.create({
       email: normalizedEmail,
-      password_hash: await hashPassword(password),
+      password_hash: await hashPassword(temporaryPassword),
       full_name,
       first_name: first_name.trim(),
       middle_name: middle_name?.trim() || null,
       last_name: last_name.trim(),
       extension_name: extension_name?.trim() || null,
       role: 'seller',
+      email_verified: false,
+      must_change_password: true,
       branch,
       phone: phone.trim(),
       phone2: phone2?.trim() || null,
@@ -96,7 +125,40 @@ exports.createSeller = async (req, res) => {
       spouse_occupation: spouse_occupation?.trim() || null
     });
 
-    res.status(201).json({ user: formatUser(seller) });
+    let pending;
+    try {
+      pending = await db.OtpVerification.create({
+        email: normalizedEmail,
+        phone: phone.trim(),
+        code_hash: crypto.createHash('sha256').update(`${verificationCode}:${process.env.JWT_SECRET}`).digest('hex'),
+        payload: { flow: 'admin_seller', user_id: seller.id, full_name: seller.full_name },
+        expires_at: new Date(Date.now() + 5 * 60 * 1000),
+        attempts: 0,
+        last_sent_at: new Date()
+      });
+    } catch (error) {
+      await seller.destroy();
+      throw error;
+    }
+
+    const delivery = await sendEmail({
+      to: seller.email,
+      subject: 'Verify and activate your Terrava seller account',
+      ...temporaryCredentialsEmail({
+        name: seller.full_name,
+        email: seller.email,
+        password: temporaryPassword,
+        verificationCode,
+        verificationUrl: `${frontendUrl}/verify-email?email=${encodeURIComponent(seller.email)}`
+      })
+    });
+    if (!delivery.success) {
+      await pending.destroy();
+      await seller.destroy();
+      return res.status(503).json({ error: 'Could not send the seller credentials. The account was not kept; please retry.' });
+    }
+
+    res.status(201).json({ user: formatUser(seller), message: 'Seller invitation sent. Email verification and temporary sign-in instructions were emailed.' });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

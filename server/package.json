@@ -10,7 +10,8 @@
     "rebuild:chain": "node scripts/rebuildChain.js",
     "deploy:eth": "npx hardhat run scripts/deployEthereum.js --network sepolia",
     "migrate:eth": "node scripts/migrate_eth_tx_hash.js",
-    "migrate:photos": "node scripts/migratePhotosToStorage.js"
+    "migrate:photos": "node scripts/migratePhotosToStorage.js",
+    "migrate:seller-onboarding": "node scripts/migrate-seller-onboarding.js"
   },
   "keywords": [],
   "author": "",

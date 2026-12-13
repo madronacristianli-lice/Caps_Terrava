@@ -14,6 +14,13 @@ exports.authenticate = async (req, res, next) => {
     if (!user) return res.status(401).json({ error: 'User not found' });
 
     req.user = user;
+    if (user.must_change_password) {
+      const allowed = req.baseUrl === '/api/auth' && (
+        (req.method === 'GET' && req.path === '/me') ||
+        (req.method === 'PUT' && req.path === '/password')
+      );
+      if (!allowed) return res.status(403).json({ error: 'Change your temporary password before continuing.', code: 'PASSWORD_CHANGE_REQUIRED' });
+    }
     next();
   } catch (error) {
     return res.status(401).json({ error: 'Invalid token' });
