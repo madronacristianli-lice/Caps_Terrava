@@ -61,6 +61,11 @@ export default function EditUserProfileModal({ user, onClose, onSaved }) {
     try {
       const emailChanged = form.email.trim().toLowerCase() !== user.email.trim().toLowerCase()
       const res = await api.put(`/admin/users/${user.id}/profile`, form)
+      const savedEmail = String(res.data?.user?.email || '').trim().toLowerCase()
+      if (emailChanged && savedEmail !== form.email.trim().toLowerCase()) {
+        addToast('The API did not confirm the new email address. Refresh the Render deployment, then try again.', 'error')
+        return
+      }
       onSaved(res.data.user)
       addToast(emailChanged
         ? `Email updated. A verification code was sent to ${res.data.user.email}; the seller must verify it before signing in.`
