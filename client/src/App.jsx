@@ -43,6 +43,16 @@ export default function App() {
   const isAdminRoute = pathname.startsWith('/admin')
   const isAuthRoute = ['/login', '/register', '/verify-email', '/forgot-password', '/reset-password'].includes(pathname)
 
+  // Recovery links must work even when another account is signed in.
+  if (pathname === '/forgot-password' || pathname === '/reset-password') {
+    return (
+      <Routes>
+        <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
+      </Routes>
+    )
+  }
+
   if (user?.must_change_password) return <ForcePasswordChange />
 
   if (isAdminRoute) {

@@ -97,9 +97,9 @@ export default function Login() {
               <label className="block text-sm font-semibold text-gray-700">
                 Password
               </label>
-              <Link to="/forgot-password" className="text-xs text-emerald-600 font-medium hover:underline">
+              <a href="/forgot-password" className="text-xs text-emerald-600 font-medium hover:underline">
                 Forgot?
-              </Link>
+              </a>
             </div>
             <div className="relative">
               <input
