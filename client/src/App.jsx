@@ -31,12 +31,17 @@ import Branches from './pages/Branches.jsx'
 import RegisteredUsers from './pages/RegisteredUsers.jsx'
 import EditListing from './pages/EditListing.jsx'
 import NotFound from './pages/NotFound.jsx'
+import ForcePasswordChange from './pages/ForcePasswordChange.jsx'
+import VerifyEmail from './pages/VerifyEmail.jsx'
 
 export default function App() {
+  const [mobileOpen, setMobileOpen] = useState(false)
   const { user } = useAuth()
   const { pathname } = useLocation()
   const isAdminRoute = pathname.startsWith('/admin')
-  const isAuthRoute = pathname === '/login' || pathname === '/register'
+  const isAuthRoute = ['/login', '/register', '/verify-email'].includes(pathname)
+
+  if (user?.must_change_password) return <ForcePasswordChange />
 
   if (isAdminRoute) {
     return (
@@ -78,6 +83,7 @@ export default function App() {
             <Route path="/" element={<Landing />} />
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
+            <Route path="/verify-email" element={<VerifyEmail />} />
             <Route path="/listing/:id" element={<ListingDetail />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
@@ -86,8 +92,6 @@ export default function App() {
       </div>
     )
   }
-
-  const [mobileOpen, setMobileOpen] = useState(false)
 
   return (
     <div className="min-h-screen flex flex-col md:flex-row bg-gradient-to-b from-emerald-50/80 via-white to-emerald-50/40">

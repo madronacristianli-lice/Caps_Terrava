@@ -29,6 +29,11 @@ export default function Login() {
       addToast('Welcome back!', 'success')
       navigate(res.data.user?.role === 'admin' ? '/admin' : '/')
     } catch (err) {
+      if (err.response?.data?.code === 'EMAIL_NOT_VERIFIED') {
+        navigate(`/verify-email?email=${encodeURIComponent(form.email.trim().toLowerCase())}`)
+        addToast('Verify your email before signing in.', 'error')
+        return
+      }
       const message = err.response?.data?.error
         || (err.request ? 'Terrava server is unavailable. Start the backend, then try again.' : 'Login failed. Please try again.')
       setError(message)
