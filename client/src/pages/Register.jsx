@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useToast } from '../context/ToastContext.jsx'
@@ -37,9 +37,21 @@ export default function Register() {
   const [loading, setLoading] = useState(false)
   const [verificationEmail, setVerificationEmail] = useState('')
   const [otp, setOtp] = useState('')
+  const [otpExpiresAt, setOtpExpiresAt] = useState('')
+  const [otpRemainingSeconds, setOtpRemainingSeconds] = useState(0)
   const navigate = useNavigate()
   const { login } = useAuth()
   const { addToast } = useToast()
+
+  useEffect(() => {
+    if (!otpExpiresAt) return undefined
+    const updateCountdown = () => setOtpRemainingSeconds(Math.max(0, Math.ceil((Date.parse(otpExpiresAt) - Date.now()) / 1000)))
+    updateCountdown()
+    const timer = window.setInterval(updateCountdown, 1000)
+    return () => window.clearInterval(timer)
+  }, [otpExpiresAt])
+
+  const formattedOtpCountdown = `${String(Math.floor(otpRemainingSeconds / 60)).padStart(2, '0')}:${String(otpRemainingSeconds % 60).padStart(2, '0')}`
 
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value })
   const normalizePhoneField = (key) => () => setForm((current) => ({ ...current, [key]: normalizePhilippinePhone(current[key]) }))
@@ -66,6 +78,7 @@ export default function Register() {
     try {
       const res = await api.post('/auth/register', { ...form, full_name })
       setVerificationEmail(form.email)
+      setOtpExpiresAt(res.data.expiresAt || '')
       addToast('Verification code sent to your email.', 'success')
     } catch (err) {
       setError(err.response?.data?.error || 'Registration failed')
@@ -92,7 +105,8 @@ export default function Register() {
 
   const resendOtp = async () => {
     try {
-      await api.post('/auth/register/resend', { email: verificationEmail })
+      const res = await api.post('/auth/register/resend', { email: verificationEmail })
+      setOtpExpiresAt(res.data.expiresAt || '')
       addToast('A new verification code was sent.', 'success')
     } catch (err) { addToast(err.response?.data?.error || 'Could not resend code', 'error') }
   }
@@ -132,7 +146,10 @@ export default function Register() {
           <Field label="Verification Code" required>
             <input autoFocus inputMode="numeric" maxLength={6} pattern="[0-9]{6}" className="input-field bg-slate-50 rounded-xl text-center tracking-[0.5em] text-xl" value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, ''))} required />
           </Field>
-          <button type="submit" disabled={loading || otp.length !== 6} className="w-full bg-emerald-500 text-white py-3 rounded-xl font-semibold disabled:opacity-60">{loading ? 'Verifying…' : 'Verify and Create Account'}</button>
+          <p role="status" aria-live="polite" className={`rounded-lg px-3 py-2 text-sm ${otpExpiresAt && otpRemainingSeconds === 0 ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-800'}`}>
+            {otpExpiresAt ? otpRemainingSeconds > 0 ? <>Enter the code within <strong className="tabular-nums">{formattedOtpCountdown}</strong>. Codes expire after 3 minutes.</> : <>This code has expired. Request a new code to continue.</> : 'Your 6-digit code is valid for 3 minutes after it is sent.'}
+          </p>
+          <button type="submit" disabled={loading || otp.length !== 6 || (Boolean(otpExpiresAt) && otpRemainingSeconds === 0)} className="w-full bg-emerald-500 text-white py-3 rounded-xl font-semibold disabled:opacity-60">{loading ? 'Verifying…' : 'Verify and Create Account'}</button>
           <button type="button" onClick={resendOtp} className="w-full text-emerald-600 font-semibold text-sm">Resend code</button>
         </form> : <form onSubmit={handleSubmit} className="space-y-4">
           {/* Name row */}

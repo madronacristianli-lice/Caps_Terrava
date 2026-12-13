@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { MailCheck, ShieldCheck } from 'lucide-react'
 import AuthLayout from '../components/AuthLayout.jsx'
@@ -7,8 +7,10 @@ import { useAuth } from '../context/AuthContext.jsx'
 import { useToast } from '../context/ToastContext.jsx'
 
 export default function VerifyEmail() {
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [email, setEmail] = useState(() => String(searchParams.get('email') || '').trim().toLowerCase())
+  const [expiresAt, setExpiresAt] = useState(() => searchParams.get('expiresAt') || '')
+  const [remainingSeconds, setRemainingSeconds] = useState(0)
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
   const [verified, setVerified] = useState(false)
@@ -17,6 +19,16 @@ export default function VerifyEmail() {
   const navigate = useNavigate()
   const { login } = useAuth()
   const { addToast } = useToast()
+
+  useEffect(() => {
+    if (!expiresAt) return undefined
+    const updateCountdown = () => setRemainingSeconds(Math.max(0, Math.ceil((Date.parse(expiresAt) - Date.now()) / 1000)))
+    updateCountdown()
+    const timer = window.setInterval(updateCountdown, 1000)
+    return () => window.clearInterval(timer)
+  }, [expiresAt])
+
+  const formattedCountdown = `${String(Math.floor(remainingSeconds / 60)).padStart(2, '0')}:${String(remainingSeconds % 60).padStart(2, '0')}`
 
   const verify = async (event) => {
     event.preventDefault()
@@ -46,7 +58,13 @@ export default function VerifyEmail() {
     setError('')
     setLoading(true)
     try {
-      await api.post('/auth/register/resend', { email })
+      const response = await api.post('/auth/register/resend', { email })
+      if (response.data.expiresAt) {
+        setExpiresAt(response.data.expiresAt)
+        const nextParams = new URLSearchParams(searchParams)
+        nextParams.set('expiresAt', response.data.expiresAt)
+        setSearchParams(nextParams, { replace: true })
+      }
       addToast('A new verification code was sent to your email.', 'success')
     } catch (requestError) {
       setError(requestError.response?.data?.error || 'Could not resend the verification code.')
@@ -81,8 +99,11 @@ export default function VerifyEmail() {
             <label className="block text-sm font-semibold text-gray-700">Verification code
               <input autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" className="input-field mt-1.5 w-full rounded-xl text-center text-xl tracking-[0.5em]" value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))} required />
             </label>
-            <p className="text-xs text-gray-500">Codes expire after 5 minutes. You can resend a code once the 60-second wait has passed.</p>
-            <button type="submit" disabled={loading || code.length !== 6} className="w-full rounded-xl bg-emerald-600 py-3 font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">{loading ? 'Verifying…' : 'Verify email'}</button>
+            <p role="status" aria-live="polite" className={`rounded-lg px-3 py-2 text-sm ${expiresAt && remainingSeconds === 0 ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-800'}`}>
+              {expiresAt ? remainingSeconds > 0 ? <>Enter the code within <strong className="tabular-nums">{formattedCountdown}</strong>. Codes expire after 3 minutes.</> : <>This code has expired. Request a new code to continue.</> : 'Your 6-digit code is valid for 3 minutes after it is sent.'}
+            </p>
+            <p className="text-xs text-gray-500">You can resend a code once the 60-second wait has passed.</p>
+            <button type="submit" disabled={loading || code.length !== 6 || (Boolean(expiresAt) && remainingSeconds === 0)} className="w-full rounded-xl bg-emerald-600 py-3 font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">{loading ? 'Verifying…' : 'Verify email'}</button>
             <button type="button" onClick={resend} disabled={loading || !email} className="w-full py-2 text-sm font-semibold text-emerald-700 disabled:opacity-60">Resend verification code</button>
           </form>
         )}
