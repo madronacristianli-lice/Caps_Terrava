@@ -4,7 +4,8 @@ const path = require('path');
 const { hashPassword, comparePassword } = require('../utils/password');
 const { generateToken, generateLedgerToken } = require('../utils/jwt');
 const crypto = require('crypto');
-const { sendOtpSms } = require('../services/textbee');
+const { sendEmail, isConfigured } = require('../utils/email');
+const { verificationEmail } = require('../services/emailTemplates');
 const { OAuth2Client } = require('google-auth-library');
 const { persistUploadedFiles, removeStoredFile } = require('../services/storage');
 
@@ -73,6 +74,7 @@ const createPendingOtp = async (req) => {
     spouse_email, spouse_phone, spouse_occupation } = req.body;
   if (!email || !phone || !full_name) throw new Error('Name, email, and phone are required');
   const normalizedEmail = email.trim().toLowerCase();
+  if (!isConfigured()) throw new Error('Verification email could not be sent. Email service is not configured.');
   const normalizedPhone = normalizePhone(phone);
   if (!/^\+\d{10,15}$/.test(normalizedPhone)) throw new Error('Use an international phone number, e.g. +639171234567');
   const existing = await db.User.findOne({ where: { email: normalizedEmail } });
@@ -86,8 +88,13 @@ const createPendingOtp = async (req) => {
     spouse_email, spouse_phone, spouse_occupation };
   const values = { phone: normalizedPhone, email: normalizedEmail, code_hash: otpHash(code), payload,
     expires_at: new Date(Date.now() + 5 * 60 * 1000), attempts: 0, last_sent_at: new Date() };
+  const delivery = await sendEmail({
+    to: normalizedEmail,
+    subject: 'Verify your Terrava email address',
+    ...verificationEmail({ name: full_name, code })
+  });
+  if (!delivery.success) throw new Error('Verification email could not be sent. Check the email settings and try again.');
   if (existingOtp) await existingOtp.update(values); else await db.OtpVerification.create(values);
-  await sendOtpSms(normalizedPhone, code);
 };
 
 exports.register = async (req, res) => {
@@ -101,9 +108,10 @@ exports.register = async (req, res) => {
     if (pwdError) return res.status(400).json({ error: pwdError });
 
     await createPendingOtp(req);
-    res.status(202).json({ message: 'Verification code sent', phone: normalizePhone(phone) });
+    res.status(202).json({ message: 'Verification code sent', email: String(email).trim().toLowerCase() });
   } catch (error) {
-    res.status(error.message.includes('TextBee') ? 502 : 400).json({ error: error.message });
+    const deliveryFailure = error.message.includes('email could not be sent');
+    res.status(deliveryFailure ? 502 : 400).json({ error: error.message });
   }
 };
 
@@ -127,12 +135,19 @@ exports.verifyRegistration = async (req, res) => {
 
 exports.resendRegistrationOtp = async (req, res) => {
   try {
+    if (!isConfigured()) return res.status(503).json({ error: 'Verification email is temporarily unavailable.' });
     const pending = await db.OtpVerification.findOne({ where: { email: String(req.body.email || '').trim().toLowerCase() } });
     if (!pending) return res.status(404).json({ error: 'No pending verification found' });
     if (Date.now() - new Date(pending.last_sent_at).getTime() < 60000) return res.status(429).json({ error: 'Please wait 60 seconds before requesting another code' });
     const code = String(crypto.randomInt(100000, 1000000));
+    const user = pending.payload || {};
+    const delivery = await sendEmail({
+      to: pending.email,
+      subject: 'Your Terrava verification code',
+      ...verificationEmail({ name: user.full_name || 'Terrava user', code })
+    });
+    if (!delivery.success) return res.status(502).json({ error: 'Verification email could not be sent. Try again later.' });
     await pending.update({ code_hash: otpHash(code), expires_at: new Date(Date.now() + 5 * 60 * 1000), attempts: 0, last_sent_at: new Date() });
-    await sendOtpSms(pending.phone, code);
     res.json({ message: 'Verification code resent' });
   } catch (error) { res.status(502).json({ error: error.message }); }
 };
@@ -167,6 +182,7 @@ exports.googleAuth = async (req, res) => {
     const ticket = await client.verifyIdToken({ idToken: credential, audience: GOOGLE_CLIENT_ID });
     const payload = ticket.getPayload();
     if (!payload) return res.status(400).json({ error: 'Invalid Google token' });
+    if (payload.email_verified !== true) return res.status(403).json({ error: 'Verify your Google email before signing in.' });
 
     const { sub: google_id, email, name: full_name, given_name: first_name, family_name: last_name, picture } = payload;
     if (!email) return res.status(400).json({ error: 'Google account email is required' });
