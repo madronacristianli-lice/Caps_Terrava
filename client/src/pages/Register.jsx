@@ -66,7 +66,7 @@ export default function Register() {
     try {
       const res = await api.post('/auth/register', { ...form, full_name })
       setVerificationEmail(form.email)
-      addToast('Verification code sent to your phone.', 'success')
+      addToast('Verification code sent to your email.', 'success')
     } catch (err) {
       setError(err.response?.data?.error || 'Registration failed')
       addToast(err.response?.data?.error || 'Registration failed', 'error')
@@ -126,8 +126,8 @@ export default function Register() {
 
         {verificationEmail ? <form onSubmit={handleVerify} className="space-y-5">
           <div className="rounded-2xl bg-emerald-50 border border-emerald-100 p-5 text-center">
-            <h2 className="font-bold text-gray-900">Verify your phone number</h2>
-            <p className="text-sm text-gray-600 mt-1">Enter the 6-digit code sent to your phone.</p>
+            <h2 className="font-bold text-gray-900">Verify your email address</h2>
+            <p className="text-sm text-gray-600 mt-1">Enter the 6-digit code sent to {verificationEmail}.</p>
           </div>
           <Field label="Verification Code" required>
             <input autoFocus inputMode="numeric" maxLength={6} pattern="[0-9]{6}" className="input-field bg-slate-50 rounded-xl text-center tracking-[0.5em] text-xl" value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, ''))} required />
