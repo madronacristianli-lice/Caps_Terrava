@@ -5,7 +5,7 @@ const { hashPassword, comparePassword } = require('../utils/password');
 const { generateToken, generateLedgerToken } = require('../utils/jwt');
 const crypto = require('crypto');
 const { sendEmail, isConfigured } = require('../utils/email');
-const { verificationEmail } = require('../services/emailTemplates');
+const { verificationEmail, passwordResetEmail } = require('../services/emailTemplates');
 const { OAuth2Client } = require('google-auth-library');
 const { persistUploadedFiles, removeStoredFile } = require('../services/storage');
 
@@ -293,12 +293,68 @@ exports.changePassword = async (req, res) => {
     const pwdError = validatePassword(new_password);
     if (pwdError) return res.status(400).json({ error: pwdError });
     const password_hash = await hashPassword(new_password);
-    await user.update({ password_hash, must_change_password: false });
+    await db.sequelize.transaction(async (transaction) => {
+      await user.update({ password_hash, must_change_password: false }, { transaction });
+      await db.PasswordResetToken.update({ used_at: new Date() }, { where: { user_id: user.id, used_at: null }, transaction });
+    });
     const updatedUser = await user.reload();
     const token = generateToken({ id: user.id, email: user.email, role: user.role, must_change_password: false });
     res.json({ message: 'Password changed successfully', user: formatUser(updatedUser), token });
   } catch (error) {
     res.status(500).json({ error: error.message });
+  }
+};
+
+exports.requestPasswordReset = async (req, res) => {
+  const genericResponse = { message: 'If an account exists for that email, a password reset link will be sent.' };
+  try {
+    if (!isConfigured()) return res.status(503).json({ error: 'Password recovery email is temporarily unavailable.' });
+    const email = String(req.body.email || '').trim().toLowerCase();
+    if (!email) return res.status(400).json({ error: 'Email is required.' });
+    const user = await db.User.findOne({ where: { email } });
+    if (!user) return res.json(genericResponse);
+
+    const recent = await db.PasswordResetToken.findOne({ where: { user_id: user.id }, order: [['created_at', 'DESC']] });
+    if (recent && Date.now() - new Date(recent.created_at).getTime() < 60000) return res.json(genericResponse);
+    const rawToken = crypto.randomBytes(32).toString('base64url');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    await db.PasswordResetToken.update({ used_at: new Date() }, { where: { user_id: user.id, used_at: null } });
+    await db.PasswordResetToken.create({ user_id: user.id, token_hash: tokenHash, expires_at: new Date(Date.now() + 30 * 60 * 1000) });
+    const url = `${String(process.env.FRONTEND_URL || (process.env.NODE_ENV === 'production' ? 'https://caps-terrava.vercel.app' : 'http://localhost:5173')).replace(/\/$/, '')}/reset-password?token=${encodeURIComponent(rawToken)}`;
+    const delivery = await sendEmail({ to: user.email, subject: 'Reset your Terrava password', ...passwordResetEmail({ name: user.full_name, url }) });
+    if (!delivery.success) return res.status(503).json({ error: 'Password recovery email is temporarily unavailable.' });
+    return res.json(genericResponse);
+  } catch (error) {
+    console.error('Password reset request failed:', error.message);
+    return res.status(500).json({ error: 'Password recovery could not be started. Try again later.' });
+  }
+};
+
+exports.resetPassword = async (req, res) => {
+  try {
+    const token = String(req.body.token || '');
+    const newPassword = String(req.body.new_password || '');
+    if (!token || !newPassword) return res.status(400).json({ error: 'Reset token and new password are required.' });
+    const passwordError = validatePassword(newPassword);
+    if (passwordError) return res.status(400).json({ error: passwordError });
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    const record = await db.PasswordResetToken.findOne({ where: { token_hash: tokenHash, used_at: null } });
+    if (!record || new Date(record.expires_at) <= new Date()) return res.status(400).json({ error: 'This reset link is invalid or expired. Request a new one.' });
+
+    await db.sequelize.transaction(async (transaction) => {
+      const locked = await db.PasswordResetToken.findOne({ where: { id: record.id, used_at: null }, transaction, lock: transaction.LOCK.UPDATE });
+      if (!locked || new Date(locked.expires_at) <= new Date()) throw new Error('RESET_TOKEN_INVALID');
+      const user = await db.User.findByPk(locked.user_id, { transaction, lock: transaction.LOCK.UPDATE });
+      if (!user) throw new Error('RESET_TOKEN_INVALID');
+      await user.update({ password_hash: await hashPassword(newPassword), must_change_password: false }, { transaction });
+      await locked.update({ used_at: new Date() }, { transaction });
+      await db.PasswordResetToken.update({ used_at: new Date() }, { where: { user_id: user.id, used_at: null }, transaction });
+    });
+    res.json({ message: 'Password reset successfully. You can now sign in.' });
+  } catch (error) {
+    if (error.message === 'RESET_TOKEN_INVALID') return res.status(400).json({ error: 'This reset link is invalid or expired. Request a new one.' });
+    console.error('Password reset failed:', error.message);
+    res.status(500).json({ error: 'Password reset could not be completed. Try again later.' });
   }
 };
 

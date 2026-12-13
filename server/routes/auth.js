@@ -1,12 +1,14 @@
 const express = require('express');
 const router = express.Router();
-const { register, verifyRegistration, resendRegistrationOtp, login, googleAuth, me, updateProfile, changePassword, unlockBlockchainLedger, uploadProfilePhoto, removeProfilePhoto } = require('../controllers/authController');
+const { requestPasswordReset, resetPassword, register, verifyRegistration, resendRegistrationOtp, login, googleAuth, me, updateProfile, changePassword, unlockBlockchainLedger, uploadProfilePhoto, removeProfilePhoto } = require('../controllers/authController');
 const { authenticate } = require('../middleware/auth');
 const { upload } = require('../middleware/upload');
 
 router.post('/register', register);
 router.post('/register/verify', verifyRegistration);
 router.post('/register/resend', resendRegistrationOtp);
+router.post('/password/forgot', requestPasswordReset);
+router.post('/password/reset', resetPassword);
 router.post('/login', login);
 router.post('/google', googleAuth);
 router.get('/me', authenticate, me);
