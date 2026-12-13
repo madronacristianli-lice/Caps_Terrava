@@ -232,6 +232,9 @@ export default function AdminDashboard() {
       sessionStorage.removeItem('blockchainLedgerToken')
       setLedgerUnlocked(false)
       setLedgerError('')
+      setValid(null)
+      setChain([])
+      setContract(null)
     }
     setActiveTab(tab)
   }
@@ -261,6 +264,8 @@ export default function AdminDashboard() {
     } catch (error) {
       sessionStorage.removeItem('blockchainLedgerToken')
       setLedgerUnlocked(false)
+      setValid(null)
+      setChain([])
       setLedgerError(error.response?.data?.error || 'Unable to unlock the blockchain ledger')
     } finally {
       setUnlockingLedger(false)
@@ -286,6 +291,8 @@ export default function AdminDashboard() {
     loadBlockchain().catch((error) => {
       sessionStorage.removeItem('blockchainLedgerToken')
       setLedgerUnlocked(false)
+      setValid(null)
+      setChain([])
       setLedgerError(error.response?.data?.error || 'Ledger access has expired. Enter your password again.')
     })
   }, [activeTab, ledgerUnlocked])
@@ -625,7 +632,7 @@ export default function AdminDashboard() {
           ['Verified Transactions', transactions.filter((t) => t.status === 'verified').length],
           ['Pending Transactions', transactions.filter((t) => t.status === 'pending').length],
           ['Rejected Transactions', transactions.filter((t) => t.status === 'rejected').length],
-          ['Blockchain Valid', valid ? 'Yes' : 'No'],
+          ['Blockchain Valid', valid === null ? 'Not checked' : valid ? 'Yes' : 'No'],
           ['Total Blocks', chain.length]
         ]
         exportDataset('admin-summary', 'Admin Summary', ['Metric', 'Value'], summaryRows)
@@ -868,9 +875,7 @@ export default function AdminDashboard() {
                 Promise.all([
                   api.get('/admin/dashboard').then((res) => setStats(res.data)),
                   api.get(`/admin/users?archived=${userArchiveFilter === 'archived' ? 'true' : 'false'}`).then((res) => setUsers(toArray(res.data, 'users'))),
-                  api.get('/blockchain/validate').then((res) => setValid(res.data.valid)),
-                  api.get('/blockchain/chain').then((res) => setChain(res.data)),
-                  api.get('/blockchain/contract').then((res) => setContract(res.data)),
+                  ...(ledgerUnlocked ? [loadBlockchain()] : []),
                   fetchListings(),
                   api.get('/transactions').then((res) => setTransactions(toArray(res.data, 'transactions'))),
                   api.get('/installments').then((res) => setInstallments(toArray(res.data, 'installments')))
@@ -886,8 +891,8 @@ export default function AdminDashboard() {
             >
               <FileText className="w-4 h-4" /> Export Report
             </button>
-            <div className={`inline-flex items-center gap-2 h-10 px-4 rounded-xl text-sm font-bold ${valid ? 'bg-emerald-400/20 text-emerald-50 border border-emerald-400/30' : 'bg-red-400/20 text-red-50 border border-red-400/30'}`}>
-              <ShieldCheck className="w-4 h-4" /> {valid ? 'Blockchain Valid' : 'Chain Invalid'}
+            <div className={`inline-flex items-center gap-2 h-10 px-4 rounded-xl text-sm font-bold ${valid === null ? 'bg-white/10 text-white border border-white/20' : valid ? 'bg-emerald-400/20 text-emerald-50 border border-emerald-400/30' : 'bg-red-400/20 text-red-50 border border-red-400/30'}`}>
+              <ShieldCheck className="w-4 h-4" /> {valid === null ? 'Ledger not checked' : valid ? 'Blockchain Valid' : 'Chain Invalid'}
             </div>
           </div>
         </div>
@@ -896,7 +901,7 @@ export default function AdminDashboard() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           {[
             { icon: PesoIcon, label: 'Total Sales Value', value: formatPeso(stats?.totalSales), color: 'bg-emerald-100 text-emerald-700', sub: `${stats?.transactions || 0} verified transactions`, trend: 'up' },
-            { icon: ShieldCheck, label: 'Safe Blockchain Blocks', value: chain.length, color: 'bg-emerald-100 text-emerald-700', sub: valid ? 'Chain verified' : 'Validation failed', trend: 'up' },
+            { icon: ShieldCheck, label: 'Blockchain Blocks', value: valid === null ? '—' : chain.length, color: 'bg-emerald-100 text-emerald-700', sub: valid === null ? 'Unlock ledger to check' : valid ? 'Chain verified' : 'Validation failed', trend: 'up' },
             { icon: LayoutList, label: 'Available Lots', value: listings.filter((l) => l.status === 'available').length, color: 'bg-emerald-100 text-emerald-700', sub: `${listings.filter((l) => l.status === 'sold').length} sold`, trend: 'up' },
             { icon: Users, label: 'Active Users', value: stats?.users || 0, color: 'bg-emerald-100 text-emerald-700', sub: `${users.filter((u) => u.role === 'buyer').length} buyers, ${users.filter((u) => u.role === 'seller').length} sellers`, trend: 'up' }
           ].map(({ icon: Icon, label, value, color, sub }) => (
