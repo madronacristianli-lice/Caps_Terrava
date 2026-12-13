@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react'
-import api from '../api/api.js'
+import api, { apiBaseUrl } from '../api/api.js'
 
 const AuthContext = createContext(null)
 
@@ -32,6 +32,8 @@ export const AuthProvider = ({ children }) => {
   }
 
   const logout = () => {
+    const token = localStorage.getItem('token')
+    if (token) void fetch(`${apiBaseUrl}/auth/logout`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, keepalive: true }).catch(() => {})
     localStorage.removeItem('token')
     setUser(null)
   }

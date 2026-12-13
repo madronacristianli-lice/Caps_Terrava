@@ -19,6 +19,7 @@ import AdminBranches from './pages/admin/AdminBranches.jsx'
 import AdminVerifications from './pages/admin/AdminVerifications.jsx'
 import AdminUsers from './pages/admin/AdminUsers.jsx'
 import AdminSales from './pages/admin/AdminSales.jsx'
+import AdminActivityLogs from './pages/admin/AdminActivityLogs.jsx'
 import Transactions from './pages/Transactions.jsx'
 import BlockchainExplorer from './pages/BlockchainExplorer.jsx'
 import Profile from './pages/Profile.jsx'
@@ -73,6 +74,7 @@ export default function App() {
           {/* Keep User Directory on the canonical admin dashboard UI. */}
           <Route path="users" element={<Navigate to="/admin" state={{ tab: 'users' }} replace />} />
           <Route path="sales" element={<AdminSales />} />
+          <Route path="activity-logs" element={<AdminActivityLogs />} />
           <Route path="blockchain" element={<BlockchainExplorer />} />
           <Route path="*" element={<Navigate to="/admin" replace />} />
         </Route>

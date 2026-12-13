@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 import {
   LayoutDashboard, Map, Globe, Users, Link2,
-  CreditCard, Wallet, Store,
+  CreditCard, Wallet, Store, ScrollText,
   ChevronLeft, ChevronRight,
   Menu, X
 } from 'lucide-react'
@@ -16,6 +16,7 @@ const NAV_ITEMS = [
   { key: 'branches', to: '/admin/branches', label: 'Branch Monitoring', icon: Store },
   { key: 'transactions', to: '/admin', label: 'Transactions', icon: CreditCard },
   { key: 'installments', to: '/admin', label: 'Installment Accounts', icon: Wallet },
+  { key: 'activity-logs', to: '/admin/activity-logs', label: 'Activity Logs', icon: ScrollText },
   { key: 'blockchain', to: '/admin', label: 'Blockchain Ledger', icon: Link2 },
 ]
 

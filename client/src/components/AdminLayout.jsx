@@ -25,6 +25,7 @@ export default function AdminLayout({ children }) {
   )
   const { pathname } = useLocation()
   const pageTitle = pathname.includes('edit-listing') ? 'Edit Listing'
+    : pathname.includes('activity-logs') ? 'Activity Logs'
     : pathname.includes('users') ? 'User Directory'
       : pathname.includes('branches') ? 'Branch Monitoring'
         : pathname.includes('verifications') ? 'Verifications'

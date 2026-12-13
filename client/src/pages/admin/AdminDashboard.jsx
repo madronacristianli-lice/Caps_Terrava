@@ -22,7 +22,7 @@ import {
   FileText, Building2, LayoutList, MapPin, Maximize, Tag, User, Store,
   Bell, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, LogOut, Settings, Plus,
   ExternalLink, Trophy, Clock, XCircle, Archive, RotateCcw, Image as ImageIcon,
-  Wallet, Home, Wheat, Factory
+  Wallet, Home, Wheat, Factory, ScrollText
 } from 'lucide-react'
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
@@ -46,6 +46,7 @@ const TABS = [
   { key: 'branches', label: 'Branch Monitoring', icon: Store },
   { key: 'transactions', label: 'Transactions', icon: CreditCard },
   { key: 'installments', label: 'Installment Accounts', icon: Wallet },
+  { key: 'activity-logs', label: 'Activity Logs', icon: ScrollText },
   { key: 'blockchain', label: 'Blockchain Ledger', icon: Link2 }
 ]
 
@@ -236,6 +237,10 @@ export default function AdminDashboard() {
   }
 
   const handleAdminNavigation = (tab) => {
+    if (tab === 'activity-logs') {
+      navigate('/admin/activity-logs')
+      return
+    }
     if (tab === 'branches') {
       navigate('/admin/branches')
       return
