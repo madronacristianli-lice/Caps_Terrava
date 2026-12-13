@@ -29,6 +29,54 @@ const validatePassword = (password) => {
   return '';
 };
 
+exports.getActivityLogs = async (req, res) => {
+  try {
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 25));
+    const where = {};
+    if (req.query.module) where.module = String(req.query.module).slice(0, 80);
+    if (req.query.role) where.user_role = String(req.query.role).slice(0, 40);
+    if (req.query.status) where.status = String(req.query.status).slice(0, 40);
+    if (req.query.from || req.query.to) {
+      where.created_at = {};
+      if (req.query.from) {
+        const start = new Date(`${req.query.from}T00:00:00+08:00`);
+        if (Number.isNaN(start.getTime())) return res.status(400).json({ error: 'Invalid start date.' });
+        where.created_at[Op.gte] = start;
+      }
+      if (req.query.to) {
+        const end = new Date(`${req.query.to}T23:59:59.999+08:00`);
+        if (Number.isNaN(end.getTime())) return res.status(400).json({ error: 'Invalid end date.' });
+        where.created_at[Op.lte] = end;
+      }
+      if (where.created_at[Op.gte] && where.created_at[Op.lte] && where.created_at[Op.gte] > where.created_at[Op.lte]) {
+        return res.status(400).json({ error: 'Start date must be on or before end date.' });
+      }
+    }
+    const search = String(req.query.q || '').trim().slice(0, 100);
+    if (search) {
+      where[Op.or] = [
+        { user_name: { [Op.iLike]: `%${search}%` } },
+        { user_role: { [Op.iLike]: `%${search}%` } },
+        { action: { [Op.iLike]: `%${search}%` } },
+        { module: { [Op.iLike]: `%${search}%` } },
+        { description: { [Op.iLike]: `%${search}%` } }
+      ];
+      if (/^\d+$/.test(search)) where[Op.or].push({ user_id: Number(search) });
+    }
+    const result = await db.AuditLog.findAndCountAll({
+      where,
+      order: [['created_at', 'DESC']],
+      limit,
+      offset: (page - 1) * limit
+    });
+    res.json({ logs: result.rows, total: result.count, page, limit, pages: Math.ceil(result.count / limit) });
+  } catch (error) {
+    console.error('Unable to load audit logs:', error.message);
+    res.status(500).json({ error: 'Unable to load audit logs.' });
+  }
+};
+
 const computeAge = (birthdate) => {
   if (!birthdate) return null;
   const today = new Date();

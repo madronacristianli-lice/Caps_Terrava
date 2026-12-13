@@ -1,11 +1,13 @@
 const db = require('../models');
 const { Op } = require('sequelize');
 const notificationStream = require('../services/notificationStream');
+const { logActivity } = require('../services/auditLog');
 
 const createNotification = async ({ user_id, title, message, type = 'system', data = null }) => {
   try {
     const notification = await db.Notification.create({ user_id, title, message, type, data });
     notificationStream.publish(user_id, notification);
+    await logActivity({ action: 'notification_sent', module: 'notifications', description: `Notification sent to user #${user_id}`, metadata: { notification_id: notification.id, recipient_id: user_id, notification_type: type, transaction_id: data?.transaction_id || null, listing_id: data?.listing_id || null } });
     return notification;
   } catch (err) {
     console.error('Failed to create notification:', err);

@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { requestPasswordReset, resetPassword, register, verifyRegistration, resendRegistrationOtp, login, googleAuth, me, updateProfile, changePassword, unlockBlockchainLedger, uploadProfilePhoto, removeProfilePhoto } = require('../controllers/authController');
+const { logout, requestPasswordReset, resetPassword, register, verifyRegistration, resendRegistrationOtp, login, googleAuth, me, updateProfile, changePassword, unlockBlockchainLedger, uploadProfilePhoto, removeProfilePhoto } = require('../controllers/authController');
 const { authenticate } = require('../middleware/auth');
 const { upload } = require('../middleware/upload');
 
@@ -10,6 +10,7 @@ router.post('/register/resend', resendRegistrationOtp);
 router.post('/password/forgot', requestPasswordReset);
 router.post('/password/reset', resetPassword);
 router.post('/login', login);
+router.post('/logout', authenticate, logout);
 router.post('/google', googleAuth);
 router.get('/me', authenticate, me);
 router.post('/blockchain-ledger/unlock', authenticate, unlockBlockchainLedger);

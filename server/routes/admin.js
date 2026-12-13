@@ -1,9 +1,10 @@
 const express = require('express');
 const router = express.Router();
 const { authenticate, authorize } = require('../middleware/auth');
-const { createSeller, getUsers, updateUserRole, updateUserProfile, archiveUser, restoreUser, getDashboardStats, getSalesReport, getBuyers, archiveListing, restoreListing } = require('../controllers/adminController');
+const { getActivityLogs, createSeller, getUsers, updateUserRole, updateUserProfile, archiveUser, restoreUser, getDashboardStats, getSalesReport, getBuyers, archiveListing, restoreListing } = require('../controllers/adminController');
 
 router.post('/sellers', authenticate, authorize('admin'), createSeller);
+router.get('/activity-logs', authenticate, authorize('admin'), getActivityLogs);
 router.get('/users', authenticate, authorize('admin'), getUsers);
 router.get('/buyers', authenticate, authorize('seller', 'admin'), getBuyers);
 router.put('/users/:id/profile', authenticate, authorize('admin'), updateUserProfile);

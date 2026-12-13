@@ -17,6 +17,7 @@ exports.authenticate = async (req, res, next) => {
     if (user.must_change_password) {
       const allowed = req.baseUrl === '/api/auth' && (
         (req.method === 'GET' && req.path === '/me') ||
+        (req.method === 'POST' && req.path === '/logout') ||
         (req.method === 'PUT' && req.path === '/password')
       );
       if (!allowed) return res.status(403).json({ error: 'Change your temporary password before continuing.', code: 'PASSWORD_CHANGE_REQUIRED' });

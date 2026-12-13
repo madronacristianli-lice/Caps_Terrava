@@ -5,6 +5,7 @@ const { hashPassword, comparePassword } = require('../utils/password');
 const { generateToken, generateLedgerToken } = require('../utils/jwt');
 const crypto = require('crypto');
 const { sendEmail, isConfigured } = require('../utils/email');
+const { logActivity } = require('../services/auditLog');
 const { verificationEmail, passwordResetEmail } = require('../services/emailTemplates');
 const { OAuth2Client } = require('google-auth-library');
 const { persistUploadedFiles, removeStoredFile } = require('../services/storage');
@@ -152,6 +153,7 @@ exports.verifyRegistration = async (req, res) => {
         email_verified: true
       });
       await pending.destroy();
+      await logActivity({ user: seller, action: 'email_verified', module: 'authentication', description: 'Seller email verified.' });
       return res.json({
         message: isSellerInvitation
           ? 'Email verified. Sign in with the temporary password from your invitation email.'
@@ -166,6 +168,7 @@ exports.verifyRegistration = async (req, res) => {
     }
     const user = await db.User.create({ ...pending.payload, role: 'buyer', email_verified: true });
     await pending.destroy();
+    await logActivity({ user, action: 'account_created', module: 'authentication', description: 'Buyer account created and email verified.' });
     const token = generateToken({ id: user.id, email: user.email, role: user.role });
     res.json({ user: formatUser(user), token });
   } catch (error) { res.status(500).json({ error: error.message }); }
@@ -200,12 +203,15 @@ exports.login = async (req, res) => {
     }
     const user = await db.User.findOne({ where: { email: normalizedEmail } });
     if (!user || !user.password_hash || !(await comparePassword(password, user.password_hash))) {
+      await logActivity({ user, action: 'login_failed', module: 'authentication', description: 'Sign-in failed.', status: 'denied' });
       return res.status(400).json({ error: 'Invalid email or password' });
     }
     if (!user.email_verified) {
+      await logActivity({ user, action: 'login_denied', module: 'authentication', description: 'Sign-in blocked until email verification.', status: 'denied' });
       return res.status(403).json({ error: 'Verify your email before signing in.', code: 'EMAIL_NOT_VERIFIED' });
     }
     const token = generateToken({ id: user.id, email: user.email, role: user.role, must_change_password: user.must_change_password });
+    await logActivity({ user, action: 'login', module: 'authentication', description: 'User signed in.' });
     res.json({ user: formatUser(user), token });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -247,10 +253,12 @@ exports.googleAuth = async (req, res) => {
         role: 'buyer',
         email_verified: true
       });
+      await logActivity({ user, action: 'account_created', module: 'authentication', description: 'Buyer account created using Google sign-in.' });
     }
 
     if (!user.email_verified) await user.update({ email_verified: true });
     const token = generateToken({ id: user.id, email: user.email, role: user.role, must_change_password: user.must_change_password });
+    await logActivity({ user, action: 'login', module: 'authentication', description: 'User signed in.' });
     res.json({ user: formatUser(user), token });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -305,6 +313,11 @@ exports.changePassword = async (req, res) => {
   }
 };
 
+exports.logout = async (req, res) => {
+  await logActivity({ user: req.user, action: 'logout', module: 'authentication', description: 'User signed out.' });
+  res.json({ message: 'Signed out.' });
+};
+
 exports.requestPasswordReset = async (req, res) => {
   const genericResponse = { message: 'If an account exists for that email, a password reset link will be sent.' };
   try {
@@ -341,15 +354,18 @@ exports.resetPassword = async (req, res) => {
     const record = await db.PasswordResetToken.findOne({ where: { token_hash: tokenHash, used_at: null } });
     if (!record || new Date(record.expires_at) <= new Date()) return res.status(400).json({ error: 'This reset link is invalid or expired. Request a new one.' });
 
+    let resetUser;
     await db.sequelize.transaction(async (transaction) => {
       const locked = await db.PasswordResetToken.findOne({ where: { id: record.id, used_at: null }, transaction, lock: transaction.LOCK.UPDATE });
       if (!locked || new Date(locked.expires_at) <= new Date()) throw new Error('RESET_TOKEN_INVALID');
       const user = await db.User.findByPk(locked.user_id, { transaction, lock: transaction.LOCK.UPDATE });
       if (!user) throw new Error('RESET_TOKEN_INVALID');
       await user.update({ password_hash: await hashPassword(newPassword), must_change_password: false }, { transaction });
+      resetUser = user;
       await locked.update({ used_at: new Date() }, { transaction });
       await db.PasswordResetToken.update({ used_at: new Date() }, { where: { user_id: user.id, used_at: null }, transaction });
     });
+    await logActivity({ user: resetUser, action: 'password_reset', module: 'authentication', description: 'Password reset completed.' });
     res.json({ message: 'Password reset successfully. You can now sign in.' });
   } catch (error) {
     if (error.message === 'RESET_TOKEN_INVALID') return res.status(400).json({ error: 'This reset link is invalid or expired. Request a new one.' });

@@ -49,6 +49,9 @@ const initialize = () => {
     // useful runtime logs instead of a generic FUNCTION_INVOCATION_FAILED.
     const db = require('./models');
 
+    app.use('/api', require('./services/auditLog').startRequest);
+    app.use(require('./middleware/auditTrail'));
+
     app.use('/api/auth', require('./routes/auth'));
     app.use('/api/listings', require('./routes/listings'));
     app.use('/api/inquiries', require('./routes/inquiries'));
