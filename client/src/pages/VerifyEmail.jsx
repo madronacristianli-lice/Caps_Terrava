@@ -12,6 +12,7 @@ export default function VerifyEmail() {
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
   const [verified, setVerified] = useState(false)
+  const [verifiedMessage, setVerifiedMessage] = useState('')
   const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
   const { login } = useAuth()
@@ -29,6 +30,9 @@ export default function VerifyEmail() {
         navigate('/', { replace: true })
         return
       }
+      setVerifiedMessage(response.data.email_changed
+        ? 'Email updated. Sign in with the new email address and your existing password.'
+        : 'Your email is verified. Sign in with the temporary password in your seller invitation email.')
       setVerified(true)
       addToast('Email verified. You can now sign in.', 'success')
     } catch (requestError) {
@@ -66,7 +70,7 @@ export default function VerifyEmail() {
           <div className="mt-6 space-y-4 rounded-2xl border border-emerald-100 bg-emerald-50 p-5 text-center">
             <ShieldCheck className="mx-auto h-8 w-8 text-emerald-700" />
             <p className="font-semibold text-emerald-900">Your email is verified.</p>
-            <p className="text-sm text-emerald-800">Sign in with the temporary password in the invitation email. Terrava will ask you to change it before continuing.</p>
+            <p className="text-sm text-emerald-800">{verifiedMessage}</p>
             <button onClick={() => navigate('/login')} className="w-full rounded-xl bg-emerald-600 py-3 font-semibold text-white hover:bg-emerald-700">Continue to sign in</button>
           </div>
         ) : (
