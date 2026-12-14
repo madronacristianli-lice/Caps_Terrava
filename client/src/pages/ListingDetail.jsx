@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
 import useAutoRefresh from '../hooks/useAutoRefresh.js'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
@@ -30,6 +30,10 @@ export default function ListingDetail() {
   const [flyToListing, setFlyToListing] = useState(null)
   const [activePhoto, setActivePhoto] = useState(0)
   const [lightboxOpen, setLightboxOpen] = useState(false)
+
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+  }, [id])
 
   const fetchListing = useCallback(() => {
     api.get(`/listings/${id}`)
