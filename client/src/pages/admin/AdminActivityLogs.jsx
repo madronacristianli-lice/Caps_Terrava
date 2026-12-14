@@ -19,7 +19,7 @@ export default function AdminActivityLogs() {
     setLoading(true)
     setError('')
     try {
-      const response = await api.get('/admin/activity-logs', { params: { ...filters, page, limit: 25 } })
+      const response = await api.get('/admin/activity-logs', { params: { ...filters, page, limit: 10 } })
       setData(response.data)
     } catch (err) {
       setError(err.response?.data?.error || 'Unable to load activity logs.')
