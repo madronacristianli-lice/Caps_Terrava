@@ -17,7 +17,7 @@ export default function VerifyEmail() {
   const [verifiedMessage, setVerifiedMessage] = useState('')
   const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
-  const { login } = useAuth()
+  const { user, loading: authLoading, login } = useAuth()
   const { addToast } = useToast()
 
   useEffect(() => {
@@ -32,17 +32,20 @@ export default function VerifyEmail() {
 
   const verify = async (event) => {
     event.preventDefault()
+    if (authLoading) return
     setError('')
     setLoading(true)
     try {
       const response = await api.post('/auth/register/verify', { email, code })
-      if (response.data.token) {
+      if (response.data.token && !user) {
         login(response.data)
         addToast('Email verified and account created.', 'success')
         navigate('/', { replace: true })
         return
       }
-      setVerifiedMessage(response.data.email_changed
+      setVerifiedMessage(response.data.token
+        ? 'Your account is ready. Sign in after signing out of your current account, or use another browser.'
+        : response.data.email_changed
         ? 'Email updated. Sign in with the new email address and your existing password.'
         : 'Your email is verified. Sign in with the temporary password in your seller invitation email.')
       setVerified(true)
@@ -89,7 +92,8 @@ export default function VerifyEmail() {
             <ShieldCheck className="mx-auto h-8 w-8 text-emerald-700" />
             <p className="font-semibold text-emerald-900">Your email is verified.</p>
             <p className="text-sm text-emerald-800">{verifiedMessage}</p>
-            <button onClick={() => navigate('/login')} className="w-full rounded-xl bg-emerald-600 py-3 font-semibold text-white hover:bg-emerald-700">Continue to sign in</button>
+            {user && <p className="text-sm text-emerald-800">You are still signed in to your current account. To sign in as the seller, sign out first or use another browser.</p>}
+            <button onClick={() => navigate(user ? (user.role === 'admin' ? '/admin' : '/') : '/login')} className="w-full rounded-xl bg-emerald-600 py-3 font-semibold text-white hover:bg-emerald-700">{user ? 'Return to dashboard' : 'Continue to sign in'}</button>
           </div>
         ) : (
           <form onSubmit={verify} className="mt-6 space-y-4">
@@ -103,12 +107,12 @@ export default function VerifyEmail() {
               {expiresAt ? remainingSeconds > 0 ? <>Enter the code within <strong className="tabular-nums">{formattedCountdown}</strong>. Codes expire after 3 minutes.</> : <>This code has expired. Request a new code to continue.</> : 'Your 6-digit code is valid for 3 minutes after it is sent.'}
             </p>
             <p className="text-xs text-gray-500">You can resend a code once the 60-second wait has passed.</p>
-            <button type="submit" disabled={loading || code.length !== 6 || (Boolean(expiresAt) && remainingSeconds === 0)} className="w-full rounded-xl bg-emerald-600 py-3 font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">{loading ? 'Verifying…' : 'Verify email'}</button>
+            <button type="submit" disabled={authLoading || loading || code.length !== 6 || (Boolean(expiresAt) && remainingSeconds === 0)} className="w-full rounded-xl bg-emerald-600 py-3 font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">{loading ? 'Verifying…' : 'Verify email'}</button>
             <button type="button" onClick={resend} disabled={loading || !email} className="w-full py-2 text-sm font-semibold text-emerald-700 disabled:opacity-60">Resend verification code</button>
           </form>
         )}
 
-        <p className="mt-6 text-center text-sm text-gray-500">Already verified? <Link to="/login" className="font-semibold text-emerald-700 hover:underline">Sign in</Link></p>
+        <p className="mt-6 text-center text-sm text-gray-500">{user ? <>Already verified? <Link to={user.role === 'admin' ? '/admin' : '/'} className="font-semibold text-emerald-700 hover:underline">Return to dashboard</Link></> : <>Already verified? <Link to="/login" className="font-semibold text-emerald-700 hover:underline">Sign in</Link></>}</p>
       </div>
     </AuthLayout>
   )

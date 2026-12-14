@@ -44,10 +44,11 @@ export default function App() {
   const isAdminRoute = pathname.startsWith('/admin')
   const isAuthRoute = ['/login', '/register', '/verify-email', '/forgot-password', '/reset-password'].includes(pathname)
 
-  // Recovery links must work even when another account is signed in.
-  if (pathname === '/forgot-password' || pathname === '/reset-password') {
+  // Email and recovery links must work even when another account is signed in.
+  if (pathname === '/verify-email' || pathname === '/forgot-password' || pathname === '/reset-password') {
     return (
       <Routes>
+        <Route path="/verify-email" element={<VerifyEmail />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/reset-password" element={<ResetPassword />} />
       </Routes>
