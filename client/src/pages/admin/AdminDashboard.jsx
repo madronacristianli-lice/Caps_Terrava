@@ -125,6 +125,7 @@ export default function AdminDashboard() {
   const [users, setUsers] = useState(() => toArray(adminDashboardCache?.users, 'users'))
   const [chain, setChain] = useState(() => adminDashboardCache?.chain || [])
   const [valid, setValid] = useState(null)
+  const [ledgerSummary, setLedgerSummary] = useState({ state: 'checking', valid: null, count: null })
   const [contract, setContract] = useState(null)
   const [listings, setListings] = useState(() => toArray(adminDashboardCache?.listings, 'listings'))
   const [transactions, setTransactions] = useState(() => toArray(adminDashboardCache?.transactions, 'transactions'))
@@ -216,6 +217,16 @@ export default function AdminDashboard() {
       .finally(() => setLoading(false))
   }, [addToast, userArchiveFilter, landArchiveFilter])
 
+  const fetchLedgerSummary = useCallback(async () => {
+    try {
+      const { data } = await api.get('/blockchain/summary', { timeout: 15000 })
+      if (!Number.isInteger(data.chainLength) || data.chainLength < 0 || (data.chainLength > 0 && typeof data.valid !== 'boolean')) throw new Error('Invalid ledger summary')
+      setLedgerSummary({ state: data.chainLength ? 'ready' : 'empty', valid: data.valid, count: data.chainLength })
+    } catch {
+      setLedgerSummary({ state: 'error', valid: null, count: null })
+    }
+  }, [])
+
   const loadBlockchain = async () => {
     const [chainResponse, validationResponse, contractResponse] = await Promise.all([
       api.get('/blockchain/chain'),
@@ -302,6 +313,7 @@ export default function AdminDashboard() {
   }, [notifications.length])
 
   useAutoRefresh(fetchAdminData, [fetchAdminData], 30000)
+  useAutoRefresh(fetchLedgerSummary, [fetchLedgerSummary], 30000)
 
   const landModalInitialData = useMemo(() => {
     if (!selectedLand) return {}
@@ -632,8 +644,8 @@ export default function AdminDashboard() {
           ['Verified Transactions', transactions.filter((t) => t.status === 'verified').length],
           ['Pending Transactions', transactions.filter((t) => t.status === 'pending').length],
           ['Rejected Transactions', transactions.filter((t) => t.status === 'rejected').length],
-          ['Blockchain Valid', valid === null ? 'Not checked' : valid ? 'Yes' : 'No'],
-          ['Total Blocks', chain.length]
+          ['Blockchain Valid', ledgerSummary.state !== 'ready' ? 'Not available' : ledgerSummary.valid ? 'Yes' : 'No'],
+          ['Total Blocks', ledgerSummary.count ?? 'Not available']
         ]
         exportDataset('admin-summary', 'Admin Summary', ['Metric', 'Value'], summaryRows)
         anyExported = true
@@ -836,6 +848,8 @@ export default function AdminDashboard() {
   )
 
   const renderOverview = () => {
+    const summary = ledgerSummary
+    const summaryLabel = summary.state === 'checking' ? 'Checking ledger' : summary.state === 'error' ? 'Check unavailable' : summary.state === 'empty' ? 'Ledger is empty' : summary.valid ? 'Blockchain Valid' : 'Chain Invalid'
     const pendingListings = listings.filter((l) => !l.is_verified)
     const verifiedCount = transactions.filter((t) => t.status === 'verified').length
     const pendingCount = transactions.filter((t) => t.status === 'pending').length
@@ -874,6 +888,7 @@ export default function AdminDashboard() {
                 setLoading(true)
                 Promise.all([
                   api.get('/admin/dashboard').then((res) => setStats(res.data)),
+                  fetchLedgerSummary(),
                   api.get(`/admin/users?archived=${userArchiveFilter === 'archived' ? 'true' : 'false'}`).then((res) => setUsers(toArray(res.data, 'users'))),
                   ...(ledgerUnlocked ? [loadBlockchain()] : []),
                   fetchListings(),
@@ -891,8 +906,8 @@ export default function AdminDashboard() {
             >
               <FileText className="w-4 h-4" /> Export Report
             </button>
-            <div className={`inline-flex items-center gap-2 h-10 px-4 rounded-xl text-sm font-bold ${valid === null ? 'bg-white/10 text-white border border-white/20' : valid ? 'bg-emerald-400/20 text-emerald-50 border border-emerald-400/30' : 'bg-red-400/20 text-red-50 border border-red-400/30'}`}>
-              <ShieldCheck className="w-4 h-4" /> {valid === null ? 'Ledger not checked' : valid ? 'Blockchain Valid' : 'Chain Invalid'}
+            <div className={`inline-flex items-center gap-2 h-10 px-4 rounded-xl text-sm font-bold ${summary.state !== 'ready' ? 'bg-white/10 text-white border border-white/20' : summary.valid ? 'bg-emerald-400/20 text-emerald-50 border border-emerald-400/30' : 'bg-red-400/20 text-red-50 border border-red-400/30'}`}>
+              <ShieldCheck className="w-4 h-4" /> {summaryLabel}
             </div>
           </div>
         </div>
@@ -901,7 +916,7 @@ export default function AdminDashboard() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           {[
             { icon: PesoIcon, label: 'Total Sales Value', value: formatPeso(stats?.totalSales), color: 'bg-emerald-100 text-emerald-700', sub: `${stats?.transactions || 0} verified transactions`, trend: 'up' },
-            { icon: ShieldCheck, label: 'Blockchain Blocks', value: valid === null ? '—' : chain.length, color: 'bg-emerald-100 text-emerald-700', sub: valid === null ? 'Unlock ledger to check' : valid ? 'Chain verified' : 'Validation failed', trend: 'up' },
+            { icon: ShieldCheck, label: 'Blockchain Blocks', value: summary.count ?? '—', color: 'bg-emerald-100 text-emerald-700', sub: summaryLabel, trend: 'up' },
             { icon: LayoutList, label: 'Available Lots', value: listings.filter((l) => l.status === 'available').length, color: 'bg-emerald-100 text-emerald-700', sub: `${listings.filter((l) => l.status === 'sold').length} sold`, trend: 'up' },
             { icon: Users, label: 'Active Users', value: stats?.users || 0, color: 'bg-emerald-100 text-emerald-700', sub: `${users.filter((u) => u.role === 'buyer').length} buyers, ${users.filter((u) => u.role === 'seller').length} sellers`, trend: 'up' }
           ].map(({ icon: Icon, label, value, color, sub }) => (
@@ -1277,21 +1292,15 @@ export default function AdminDashboard() {
               <p className="text-xs text-gray-500">Ledger validation status</p>
             </div>
           </div>
-          <div className={`rounded-xl p-6 flex items-center gap-5 border ${valid === null ? 'bg-slate-50 border-slate-200' : valid ? 'bg-emerald-50 border-emerald-100' : 'bg-red-50 border-red-100'}`}>
-            <div className={`w-16 h-16 rounded-2xl flex items-center justify-center shadow-inner ${valid === null ? 'bg-slate-500' : valid ? 'bg-emerald-600' : 'bg-red-600'}`}>
-              {valid === null ? <Lock className="w-8 h-8 text-white" /> : valid ? <Shield className="w-8 h-8 text-white" /> : <X className="w-8 h-8 text-white" />}
+          <div className={`rounded-xl p-6 flex items-center gap-5 border ${summary.state !== 'ready' ? 'bg-slate-50 border-slate-200' : summary.valid ? 'bg-emerald-50 border-emerald-100' : 'bg-red-50 border-red-100'}`}>
+            <div className={`w-16 h-16 rounded-2xl flex items-center justify-center shadow-inner ${summary.state !== 'ready' ? 'bg-slate-500' : summary.valid ? 'bg-emerald-600' : 'bg-red-600'}`}>
+              {summary.state !== 'ready' ? <Activity className="w-8 h-8 text-white" /> : summary.valid ? <Shield className="w-8 h-8 text-white" /> : <X className="w-8 h-8 text-white" />}
             </div>
             <div className="flex-1">
-              <p className="text-xl font-bold text-gray-900">{valid === null ? 'Blockchain Ledger Not Checked' : valid ? 'Chain Verified' : 'Chain Validation Failed'}</p>
-              <p className="text-sm text-gray-500">{valid === null ? 'Unlock the ledger to check its integrity.' : `${chain.length} block${chain.length === 1 ? '' : 's'} in the local ledger`}</p>
+              <p className="text-xl font-bold text-gray-900">{summaryLabel}</p>
+              <p className="text-sm text-gray-500">{summary.state === 'error' ? 'Unable to check ledger integrity. Retrying automatically.' : summary.count === null ? 'Checking local ledger integrity…' : `${summary.count} block${summary.count === 1 ? '' : 's'} in the local ledger`}</p>
             </div>
-            {valid === null ? (
-              <button type="button" onClick={() => selectTab('blockchain')} className="px-4 py-2 rounded-xl text-sm font-bold bg-slate-200 text-slate-700 hover:bg-slate-300">Unlock ledger</button>
-            ) : (
-              <div className={`px-4 py-2 rounded-xl text-sm font-bold ${valid ? 'bg-emerald-200 text-emerald-800' : 'bg-red-200 text-red-800'}`}>
-                {valid ? 'Verified' : 'Action Required'}
-              </div>
-            )}
+            <button type="button" onClick={() => selectTab('blockchain')} className="px-4 py-2 rounded-xl text-sm font-bold bg-slate-200 text-slate-700 hover:bg-slate-300">View ledger</button>
           </div>
         </section>
       </div>
