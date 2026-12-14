@@ -1,6 +1,19 @@
 const Blockchain = require('../blockchain/Blockchain');
 const db = require('../models');
 
+// Admins can see the aggregate integrity status without exposing ledger records.
+exports.getSummary = async (req, res) => {
+  try {
+    const blockchain = new Blockchain();
+    await blockchain.loadChain({ createGenesis: false });
+    const chainLength = blockchain.chain.length;
+    res.json({ valid: chainLength ? blockchain.isChainValid() : null, chainLength });
+  } catch (error) {
+    console.error('[Blockchain] Summary validation failed:', error.message);
+    res.status(500).json({ error: 'Unable to check ledger integrity' });
+  }
+};
+
 exports.validate = async (req, res) => {
   try {
     const blockchain = new Blockchain();

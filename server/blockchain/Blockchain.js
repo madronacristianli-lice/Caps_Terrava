@@ -6,14 +6,14 @@ class Blockchain {
     this.chain = [];
   }
 
-  async loadChain() {
+  async loadChain({ createGenesis = true } = {}) {
     const blocks = await db.Block.findAll({
       order: [['index', 'ASC']],
       include: [{ model: db.Transaction, as: 'transaction' }]
     });
 
     if (blocks.length === 0) {
-      this.chain = [this.createGenesisBlock()];
+      this.chain = createGenesis ? [this.createGenesisBlock()] : [];
     } else {
       this.chain = blocks.map((b) => {
         let transactionData = b.transaction_data;
