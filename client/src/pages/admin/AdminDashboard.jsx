@@ -1279,15 +1279,19 @@ export default function AdminDashboard() {
           </div>
           <div className={`rounded-xl p-6 flex items-center gap-5 border ${valid === null ? 'bg-slate-50 border-slate-200' : valid ? 'bg-emerald-50 border-emerald-100' : 'bg-red-50 border-red-100'}`}>
             <div className={`w-16 h-16 rounded-2xl flex items-center justify-center shadow-inner ${valid === null ? 'bg-slate-500' : valid ? 'bg-emerald-600' : 'bg-red-600'}`}>
-              {valid === null ? <Activity className="w-8 h-8 text-white animate-pulse" /> : valid ? <Shield className="w-8 h-8 text-white" /> : <X className="w-8 h-8 text-white" />}
+              {valid === null ? <Lock className="w-8 h-8 text-white" /> : valid ? <Shield className="w-8 h-8 text-white" /> : <X className="w-8 h-8 text-white" />}
             </div>
             <div className="flex-1">
-              <p className="text-xl font-bold text-gray-900">{valid === null ? 'Checking Blockchain Ledger' : valid ? 'Chain Verified & Immutable' : 'Chain Validation Failed'}</p>
-              <p className="text-sm text-gray-500">{chain.length} block{chain.length === 1 ? '' : 's'} in the local ledger</p>
+              <p className="text-xl font-bold text-gray-900">{valid === null ? 'Blockchain Ledger Not Checked' : valid ? 'Chain Verified' : 'Chain Validation Failed'}</p>
+              <p className="text-sm text-gray-500">{valid === null ? 'Unlock the ledger to check its integrity.' : `${chain.length} block${chain.length === 1 ? '' : 's'} in the local ledger`}</p>
             </div>
-            <div className={`px-4 py-2 rounded-xl text-sm font-bold ${valid === null ? 'bg-slate-200 text-slate-700' : valid ? 'bg-emerald-200 text-emerald-800' : 'bg-red-200 text-red-800'}`}>
-              {valid === null ? 'Checking…' : valid ? 'Secure' : 'Action Required'}
-            </div>
+            {valid === null ? (
+              <button type="button" onClick={() => selectTab('blockchain')} className="px-4 py-2 rounded-xl text-sm font-bold bg-slate-200 text-slate-700 hover:bg-slate-300">Unlock ledger</button>
+            ) : (
+              <div className={`px-4 py-2 rounded-xl text-sm font-bold ${valid ? 'bg-emerald-200 text-emerald-800' : 'bg-red-200 text-red-800'}`}>
+                {valid ? 'Verified' : 'Action Required'}
+              </div>
+            )}
           </div>
         </section>
       </div>
